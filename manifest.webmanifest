@@ -1,0 +1,25 @@
+{
+  "id": "./",
+  "name": "다녀옴 · Events in Korea",
+  "short_name": "다녀옴",
+  "description": "다녀온 행사를 기념품으로 남기고, 전국의 공연·전시·축제를 찾아보세요. Save the events you've been to and find what's on across Korea.",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#2340d6",
+  "theme_color": "#2340d6",
+  "categories": ["entertainment", "lifestyle", "travel"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "기념품 남기기", "short_name": "남기기", "url": "./#/add", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "나의 다녀옴", "short_name": "나의 다녀옴", "url": "./#/mine", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "티켓팅 알림", "short_name": "알림", "url": "./#/alerts", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
