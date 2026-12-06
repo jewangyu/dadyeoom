@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ë‹¤ë…€ì˜´ Â· Events in Korea</title>
-<meta name="description" content="ë‹¤ë…€ì˜´: save the events you've been to as keepsakes and find what's on across Korea.">
+<title>다녀옴 · Events in Korea</title>
+<meta name="description" content="다녀옴: save the events you've been to as keepsakes and find what's on across Korea.">
 <meta name="theme-color" content="#2340d6">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="ë‹¤ë…€ì˜´">
+<meta name="apple-mobile-web-app-title" content="다녀옴">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script>try{var t=localStorage.getItem('dy_theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="manifest" href="manifest.webmanifest">
@@ -279,7 +279,6 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .photos>*{aspect-ratio:1;border-radius:10px;overflow:hidden;position:relative;display:block}
 .photos img{width:100%;height:100%;object-fit:cover;display:block}
-.photos .del{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:18px;line-height:1}
 .note{margin:14px 0;padding:14px 16px;background:color-mix(in srgb,var(--yel) 22%,var(--bg));border-radius:14px;font-size:15px;white-space:pre-line}
 .stars{color:var(--yel);display:inline-flex;gap:2px;vertical-align:middle}
 .stars svg{width:18px;height:18px;fill:currentColor}
@@ -453,7 +452,7 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 <body>
 <div class="shell">
   <div id="head"></div>
-  <main id="main"><p class="loading">ë‹¤ë…€ì˜´â€¦</p></main>
+  <main id="main"><p class="loading">다녀옴…</p></main>
   <div id="nav"></div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
@@ -588,8 +587,8 @@ async function init() {
   try {
     idb = await openDb();
     S = await tx('kv', 'readonly', s => s.get('state'));
-    const keys = await tx('photos', 'readonly', s => s.getAllKeys());
-    for (const k of keys || []) { const b = await tx('photos', 'readonly', s => s.get(k)); if (b) photoUrls.set(k, URL.createObjectURL(b)); }
+    // one cursor over the photo store instead of a transaction per photo
+    await tx('photos', 'readonly', s => { const c = s.openCursor(); c.onsuccess = () => { const cur = c.result; if (!cur) return; if (cur.value) photoUrls.set(cur.key, URL.createObjectURL(cur.value)); cur.continue(); }; });
   } catch (e) { memory = true; console.warn('IndexedDB unavailable, data will not be saved', e); }
   if (!S) { S = fresh(); await save(); }
   else if (S.v !== VER) { migrate(S); await save(); }
@@ -597,6 +596,7 @@ async function init() {
   return { memory };
 }
 async function putPhoto(id, blob) { if (!memory) await tx('photos', 'readwrite', s => s.put(blob, id)); photoUrls.set(id, URL.createObjectURL(blob)); }
+async function dropAllPhotos() { if (!memory) await tx('photos', 'readwrite', s => s.clear()); photoUrls.forEach(u => URL.revokeObjectURL(u)); photoUrls.clear(); }
 async function dropPhoto(id) { if (!memory) await tx('photos', 'readwrite', s => s.delete(id)); const u = photoUrls.get(id); if (u) URL.revokeObjectURL(u); photoUrls.delete(id); }
 
 async function hashPass(pw, salt) {
@@ -1052,7 +1052,8 @@ async function call(method, path, body) {
 
 /* ---------- calendar file ---------- */
 function icsEsc(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
-function fold(line) { const out = []; let cur = '', n = 0; for (const ch of line) { const b = new TextEncoder().encode(ch).length; if (n + b > 73) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; } out.push(cur); return out.join('\r\n'); }
+const TE = new TextEncoder();
+function fold(line) { const out = []; let cur = '', n = 0; for (const ch of line) { const b = TE.encode(ch).length; if (n + b > 73) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; } out.push(cur); return out.join('\r\n'); }
 const dc = d => d.replace(/-/g, '');
 const nextDay = d => new Date(Date.parse(d + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
 function ics(lang) {
@@ -1108,32 +1109,32 @@ async function snoozeBackup() { S.meta.snooze = now() + 3 * 86400; await save();
 async function importAll(text) {
   const d = JSON.parse(text);
   if (!d || d.app !== 'dadyeoom' || !d.state || !Array.isArray(d.state.events)) fail('bad backup');
-  for (const id of [...photoUrls.keys()]) await dropPhoto(id);
-  S = migrate(d.state);
+  let st; try { st = migrate(d.state); } catch (e) { fail('bad backup'); } // validate before deleting anything, so a bad file can't wipe the photos
+  await dropAllPhotos();
+  S = st;
   for (const [id, data] of Object.entries(d.photos || {})) { if (/^[a-f0-9]{32}$/.test(id)) await putPhoto(id, await (await fetch(data)).blob()); }
   await ensureTestUser();
 }
 async function wipe() {
-  for (const id of [...photoUrls.keys()]) await dropPhoto(id);
+  await dropAllPhotos();
   S = fresh(); await ensureTestUser();
 }
 
-return { init, call, photoUrl: id => photoUrls.get(id) || '', ics, exportAll, importAll, wipe, backupDue, snoozeBackup, meta: () => ({ ...S.meta }), isMemory: () => memory, myId: () => S.session };
+return { init, call, photoUrl: id => photoUrls.get(id) || '', ics, exportAll, importAll, wipe, backupDue, snoozeBackup, meta: () => ({ ...S.meta }) };
 })();
 
 </script>
 <script>
-/* 다녀옴 — front end (hash-routed SPA served at /events/) */
+/* 다녀옴 — front end (hash-routed SPA) */
 (() => {
 'use strict';
-const API = '/events/api';
 const $ = s => document.querySelector(s);
 const mainEl = $('#main'), headEl = $('#head'), navEl = $('#nav'), modal = $('#modal'), toastEl = $('#toast');
 
 const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 let savedLang = 'ko';
 try { savedLang = localStorage.getItem('dy_lang') || (navigator.language && !navigator.language.startsWith('ko') ? 'en' : 'ko'); } catch (e) {}
-const S = { me: null, lang: savedLang, events: null, today: kstToday(), cat: 'all', month: null, sel: null, tr: {}, trOn: {}, sp: {}, draft: null, next: null, token: 0 };
+const S = { me: null, lang: savedLang, events: null, today: kstToday(), cat: 'all', month: null, sel: null, sp: {}, draft: null, next: null, token: 0 };
 
 /* ---------- text helpers ---------- */
 const T = (k, e) => (S.lang === 'ko' ? k : e);
@@ -1247,7 +1248,8 @@ const ART = {
   stub: () => `<rect width="300" height="400" fill="#2340d6"/><rect x="50" y="110" width="200" height="180" rx="14" fill="#ffc531"/><circle cx="50" cy="200" r="20" fill="#2340d6"/><circle cx="250" cy="200" r="20" fill="#2340d6"/><line x1="110" y1="120" x2="110" y2="280" stroke="#2340d6" stroke-width="3" stroke-dasharray="6 6"/>`,
 };
 const MOTIFS = Object.keys(ART);
-const poster = (m, vb) => `<svg viewBox="${vb || '0 0 300 400'}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${(ART[m] || ART.stub)()}</svg>`;
+const PC = {}; // poster SVGs are deterministic, so build each motif/viewBox once
+const poster = (m, vb) => PC[m + '|' + vb] || (PC[m + '|' + vb] = `<svg viewBox="${vb || '0 0 300 400'}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${(ART[m] || ART.stub)()}</svg>`);
 const kArt = (k, vb) => (k.photos && k.photos.length ? `<img src="${photoUrl(k.photos[0])}" alt="" loading="lazy">` : poster(k.motif, vb));
 
 const KO = [[126.1, 37.75], [126.6, 37.95], [127.1, 38.3], [128.35, 38.62], [128.6, 38.25], [129.0, 37.65], [129.42, 37.05], [129.45, 36.4], [129.58, 36.03], [129.4, 35.5], [129.25, 35.25], [129.0, 35.05], [128.55, 34.9], [128.0, 34.85], [127.6, 34.65], [127.25, 34.55], [126.85, 34.35], [126.35, 34.35], [126.25, 34.75], [126.4, 35.1], [126.35, 35.6], [126.6, 35.95], [126.55, 36.35], [126.15, 36.75], [126.45, 37.0], [126.8, 37.2], [126.6, 37.45]];
@@ -1264,19 +1266,22 @@ function kmap(pins) {
 async function api(method, path, body) {
   return LocalAPI.call(method, path, body === undefined ? {} : body);
 }
-const ERR = { 'plan day': ['행사 기간 안의 오늘 이후 날짜를 골라 주세요.', 'Pick a day during the event, today or later.'], 'plan full': ['자리가 다 찼어요.', 'This outing is full.'], 'handle': ['아이디는 영문 소문자, 숫자, 점(.), 밑줄(_) 3–20자로 만들어 주세요.', 'Handles are 3–20 characters: lowercase letters, numbers, dots or underscores.'], 'handle taken': ['이미 사용 중인 아이디예요.', 'That handle is taken.'], 'password': ['비밀번호는 4자 이상이어야 해요.', 'Passwords need at least 4 characters.'], 'bad backup': ['다녀옴 백업 파일이 아니에요.', 'That isn\'t a 다녀옴 backup file.'], 'login required': ['프로필을 먼저 선택해 주세요.', 'Pick a profile first.'], 'name': ['이름을 입력해 주세요.', 'Add a display name.'], 'invalid login': ['아이디 또는 비밀번호가 맞지 않아요.', 'Wrong handle or password.'], 'invalid password': ['비밀번호가 맞지 않아요.', 'Wrong password.'], 'rate limited': ['잠시 후 다시 시도해 주세요.', 'Too many tries. Please wait a bit.'], 'title': ['제목을 입력해 주세요.', 'Add a title.'], 'venue': ['장소를 입력해 주세요.', 'Add a venue.'], 'dates': ['날짜를 확인해 주세요.', 'Check the dates.'], 'date': ['날짜를 확인해 주세요.', 'Check the date.'], 'end before start': ['종료일이 시작일보다 빨라요.', 'The end date is before the start date.'], 'scan failed': ['티켓을 읽지 못했어요. 직접 입력해 주세요.', 'Couldn\'t read the ticket. Please fill it in yourself.'], 'too many photos': ['사진은 12장까지 올릴 수 있어요.', 'Up to 12 photos per keepsake.'], 'image size': ['이미지가 너무 커요.', 'That image is too large.'], 'image type': ['JPG, PNG, WebP 이미지만 올릴 수 있어요.', 'Only JPG, PNG or WebP images.'], 'forbidden': ['권한이 없어요.', 'You can\'t do that.'], 'not found': ['찾을 수 없어요.', 'Not found.'], 'stars': ['전체 만족도 별점을 골라 주세요.', 'Pick an overall star rating.'], 'not yet': ['행사가 시작된 뒤에 후기를 남길 수 있어요.', 'You can review this once it starts.'] };
+const ERR = { 'plan day': ['행사 기간 안의 오늘 이후 날짜를 골라 주세요.', 'Pick a day during the event, today or later.'], 'plan full': ['자리가 다 찼어요.', 'This outing is full.'], 'handle': ['아이디는 영문 소문자, 숫자, 점(.), 밑줄(_) 3–20자로 만들어 주세요.', 'Handles are 3–20 characters: lowercase letters, numbers, dots or underscores.'], 'handle taken': ['이미 사용 중인 아이디예요.', 'That handle is taken.'], 'password': ['비밀번호는 4자 이상이어야 해요.', 'Passwords need at least 4 characters.'], 'bad backup': ['다녀옴 백업 파일이 아니에요.', 'That isn\'t a 다녀옴 backup file.'], 'login required': ['프로필을 먼저 선택해 주세요.', 'Pick a profile first.'], 'name': ['이름을 입력해 주세요.', 'Add a display name.'], 'invalid login': ['아이디 또는 비밀번호가 맞지 않아요.', 'Wrong handle or password.'], 'invalid password': ['비밀번호가 맞지 않아요.', 'Wrong password.'], 'title': ['제목을 입력해 주세요.', 'Add a title.'], 'venue': ['장소를 입력해 주세요.', 'Add a venue.'], 'dates': ['날짜를 확인해 주세요.', 'Check the dates.'], 'date': ['날짜를 확인해 주세요.', 'Check the date.'], 'end before start': ['종료일이 시작일보다 빨라요.', 'The end date is before the start date.'], 'too many photos': ['사진은 12장까지 올릴 수 있어요.', 'Up to 12 photos per keepsake.'], 'image size': ['이미지가 너무 커요.', 'That image is too large.'], 'image type': ['JPG, PNG, WebP 이미지만 올릴 수 있어요.', 'Only JPG, PNG or WebP images.'], 'forbidden': ['권한이 없어요.', 'You can\'t do that.'], 'not found': ['찾을 수 없어요.', 'Not found.'], 'stars': ['전체 만족도 별점을 골라 주세요.', 'Pick an overall star rating.'], 'not yet': ['행사가 시작된 뒤에 후기를 남길 수 있어요.', 'You can review this once it starts.'] };
 const errMsg = e => { const m = ERR[e && e.message]; return m ? T(m[0], m[1]) : T('문제가 생겼어요. 다시 시도해 주세요.', 'Something went wrong. Please try again.') + (e && e.message ? ` (${e.message})` : ''); };
 
 /* ---------- UI helpers ---------- */
 let tt;
 function toast(m) { toastEl.textContent = m; toastEl.hidden = false; clearTimeout(tt); tt = setTimeout(() => (toastEl.hidden = true), 2600); }
 function sheet(html) { modal.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><button class="x" data-a="close" aria-label="${T('닫기', 'Close')}">×</button>${html}</div>`; modal.hidden = false; }
-function closeSheet() { modal.hidden = true; modal.innerHTML = ''; }
+let cfRes = null; // a pending confirmBox answer; closing the sheet any other way counts as "no"
+function closeSheet() { modal.hidden = true; modal.innerHTML = ''; if (cfRes) { const r = cfRes; cfRes = null; r(false); } }
 function confirmBox(title, body, ok) {
   return new Promise(res => {
     sheet(`<h2>${esc(title)}</h2><p>${esc(body)}</p><div class="acts"><button class="btn warn" id="cf-ok">${esc(ok)}</button><button class="btn ghost" id="cf-no">${T('취소', 'Cancel')}</button></div>`);
-    $('#cf-ok').onclick = () => { closeSheet(); res(true); };
-    $('#cf-no').onclick = () => { closeSheet(); res(false); };
+    cfRes = res;
+    const done = v => { cfRes = null; closeSheet(); res(v); };
+    $('#cf-ok').onclick = () => done(true);
+    $('#cf-no').onclick = () => done(false);
   });
 }
 async function share(text, title) {
@@ -1724,7 +1729,7 @@ function rvPhotoField(existing) {
 }
 async function viewReviewForm(id) {
   if (!S.me) { needLogin(); return ''; }
-  if (S.rvPhotoFor !== id) { S.rvPhoto = null; S.rvPhotoFor = id; }
+  if (S.rvPhotoFor !== id) { if (S.rvPhoto && S.rvPhoto.url) URL.revokeObjectURL(S.rvPhoto.url); S.rvPhoto = null; S.rvPhotoFor = id; }
   const e = (await api('GET', '/events/' + id)).event, l = L(e);
   S.route.title = T('후기 남기기', 'Write a review');
   if (!e.can_review) return `<section class="pad"><h1>${esc(l.t)}</h1><p>${T('행사가 시작되면 후기를 남길 수 있어요.', 'You can review this once it starts.')}</p><a class="btn" href="#/e/${e.id}">${T('행사로 돌아가기', 'Back to the event')}</a></section>`;
@@ -1753,12 +1758,11 @@ function rateStrip() {
 }
 function cmt(c, e) {
   const hid = c.spoiler && !S.sp[c.id];
-  const showTr = false;
   const trUrl = `https://translate.google.com/?sl=${c.lang}&tl=${S.lang}&op=translate&text=${encodeURIComponent(c.body)}`;
   const canDel = S.me && (c.user_id === S.me.id || e.can_edit);
   const ago = (() => { const s = Math.max(1, Math.floor(Date.now() / 1000 - c.created)); if (s < 3600) return T(`${Math.ceil(s / 60)}분 전`, `${Math.ceil(s / 60)}m`); if (s < 86400) return T(`${Math.floor(s / 3600)}시간 전`, `${Math.floor(s / 3600)}h`); return T(`${Math.floor(s / 86400)}일 전`, `${Math.floor(s / 86400)}d`); })();
   return `<li class="cm">${av(c)}<div class="cmb"><div class="cmh"><a href="#/u/${esc(c.handle)}"><b>${esc(c.name)}</b></a><span class="mute">@${esc(c.handle)} · ${ago}</span></div>
-  ${hid ? `<button class="spoil" data-a="spoil" data-v="${c.id}">${T('스포일러 · 눌러서 보기', 'Spoiler · tap to reveal')}</button>` : `<p>${esc(showTr ? S.tr[c.id + S.lang] : c.body)}</p>`}
+  ${hid ? `<button class="spoil" data-a="spoil" data-v="${c.id}">${T('스포일러 · 눌러서 보기', 'Spoiler · tap to reveal')}</button>` : `<p>${esc(c.body)}</p>`}
   <div class="cmf">${c.lang !== S.lang && !hid ? `<a class="lnk" href="${esc(trUrl)}" target="_blank" rel="noopener">${T('번역 보기', 'See translation')}</a>` : ''}${canDel ? `<button class="lnk" data-a="delComment" data-v="${c.id}">${T('삭제', 'Delete')}</button>` : ''}</div></div></li>`;
 }
 
@@ -1909,6 +1913,8 @@ async function viewAdd() {
   <p class="fine">${T('다녀옴에 등록된 행사의 공식·예매 링크와 맞춰 찾아요.', 'Matches the official and ticket links of events already on 다녀옴.')}</p></section>`;
 }
 
+/* replace the keepsake draft, releasing the old one's photo URLs */
+function setDraft(d) { const f = S.draft; if (f && f !== d) { (f.files || []).forEach(x => URL.revokeObjectURL(x.url)); if (f.ticketUrl) URL.revokeObjectURL(f.ticketUrl); } S.draft = d; }
 function blankDraft() { return { end_date: '', artist: '', series: '', caps: {}, caps0: {}, lines: [], ticketUrl: '', cover: '', title: '', date: S.today, venue: '', city: 'seoul', cat: 'concert', seat: '', price: '', with: '', merch: '', note: '', setlist: '', rating: 0, priv: 'private', event_id: null, motif: 'stub', files: [], ticket: null, scanned: false, scanErr: false, keepTicket: true, existing: [] }; }
 function draftFromEvent(e) { const l = L(e); return Object.assign(blankDraft(), { title: l.t, date: e.start <= S.today && S.today <= e.end ? S.today : e.start, venue: l.v, city: e.city, cat: e.cat, event_id: e.id, motif: e.motif }); }
 
@@ -1917,8 +1923,8 @@ async function viewKeepForm(id) {
   if (id) {
     const k = (await api('GET', '/keepsakes/' + id)).keepsake;
     if (!k.mine) throw Object.assign(new Error('forbidden'), { status: 403 });
-    S.draft = Object.assign(blankDraft(), { title: k.title, date: k.date, venue: k.venue, city: k.city, cat: k.cat, seat: k.seat, price: k.price || '', with: k.with, merch: k.merch, note: k.note, setlist: k.setlist, rating: k.rating, priv: k.priv, event_id: k.event_id, motif: k.motif, existing: k.photos, editId: k.id, end_date: k.end_date || '', artist: k.artist || '', series: k.series || '', caps: { ...k.captions }, caps0: { ...k.captions } });
-  } else if (!S.draft || S.draft.editId) S.draft = blankDraft();
+    setDraft(Object.assign(blankDraft(), { title: k.title, date: k.date, venue: k.venue, city: k.city, cat: k.cat, seat: k.seat, price: k.price || '', with: k.with, merch: k.merch, note: k.note, setlist: k.setlist, rating: k.rating, priv: k.priv, event_id: k.event_id, motif: k.motif, existing: k.photos, editId: k.id, end_date: k.end_date || '', artist: k.artist || '', series: k.series || '', caps: { ...k.captions }, caps0: { ...k.captions } }));
+  } else if (!S.draft || S.draft.editId) setDraft(blankDraft());
   const f = S.draft;
   const allSeries = await api('GET', '/keepsakes').then(r => [...new Set(r.keepsakes.map(k => k.series).filter(Boolean))]).catch(() => []);
   S.route.title = id ? T('기념품 수정', 'Edit keepsake') : T('기념품 남기기', 'Save a keepsake');
@@ -2147,19 +2153,14 @@ const ACT = {
   go: async v => { if (needLogin()) return; const r = await api('POST', `/events/${v}/going`); toast(r.on ? T('갈래요! 알림 탭에서 캘린더 파일로 받을 수 있어요', 'You\'re going. Get it as a calendar file from Alerts') : T('취소했어요', 'Removed')); refresh(); },
   alert: async v => { if (needLogin()) return; const r = await api('POST', `/events/${v}/alert`); toast(r.on ? T('티켓 오픈 알림을 켰어요. 캘린더 파일에 10분 전 알림이 들어가요', 'Alert on. The calendar file will remind you 10 minutes before') : T('알림을 껐어요', 'Alert off')); refresh(); },
   buddy: async v => { if (needLogin()) return; await api('POST', `/events/${v}/buddy`); refresh(); },
-  shareEv: v => { const e = (S.events || []).find(x => x.id === +v); if (!e) return; const l = L(e); share([l.t, `${range(e)}${e.time ? ' ' + e.time : ''}`, l.v, e.src].filter(Boolean).join('\n'), l.t); },
+  shareEv: async v => { const e = (S.events || []).find(x => x.id === +v) || (await api('GET', '/events/' + v)).event; if (!e) return; const l = L(e); share([l.t, `${range(e)}${e.time ? ' ' + e.time : ''}`, l.v, e.src].filter(Boolean).join('\n'), l.t); },
   spoil: v => { S.sp[v] = true; refresh(); },
-  tr: async (v, el) => {
-    if (S.trOn[v]) { S.trOn[v] = false; refresh(); return; }
-    if (!S.tr[v + S.lang]) { el.textContent = T('번역 중…', 'Translating…'); try { S.tr[v + S.lang] = (await api('POST', `/comments/${v}/translate`, { to: S.lang })).text; } catch (e) { toast(errMsg(e)); refresh(); return; } }
-    S.trOn[v] = true; refresh();
-  },
   delComment: async v => { if (!(await confirmBox(T('댓글 삭제', 'Delete comment'), T('이 댓글을 삭제할까요?', 'Delete this comment?'), T('삭제', 'Delete')))) return; await api('DELETE', '/comments/' + v); refresh(); },
   delOpen: async v => { await api('DELETE', '/opens/' + v); refresh(); },
   delEvent: async v => { if (!(await confirmBox(T('행사 삭제', 'Delete event'), T('행사와 댓글, 티켓 오픈 일정이 모두 삭제돼요. 되돌릴 수 없어요.', 'This deletes the event with its comments and ticket-open times. It can\'t be undone.'), T('삭제', 'Delete')))) return; await api('DELETE', '/events/' + v); toast(T('삭제했어요', 'Deleted')); location.hash = '#/'; },
   dismiss: v => { const d = dismissed(); d.push(+v); try { localStorage.setItem('dy_dismissed', JSON.stringify(d.slice(-50))); } catch (e) {} refresh(); },
-  fromEv: v => { const e = (S.events || []).find(x => x.id === +v); if (!e) { api('GET', '/events/' + v).then(r => { S.draft = draftFromEvent(r.event); location.hash = '#/add/form'; }); return; } S.draft = draftFromEvent(e); location.hash = '#/add/form'; },
-  blank: () => { S.draft = blankDraft(); },
+  fromEv: v => { const e = (S.events || []).find(x => x.id === +v); if (!e) { api('GET', '/events/' + v).then(r => { setDraft(draftFromEvent(r.event)); location.hash = '#/add/form'; }); return; } setDraft(draftFromEvent(e)); location.hash = '#/add/form'; },
+  blank: () => { setDraft(blankDraft()); },
   unlink: () => { S.draft.event_id = null; const el = document.querySelector('.ocr'); if (el) el.remove(); },
   rate: v => { const n = +v === S.draft.rating ? 0 : +v; S.draft.rating = n; document.querySelector('input[name=rating]').value = n; document.querySelectorAll('#rate button').forEach((b, i) => { b.classList.toggle('on', i < n); b.setAttribute('aria-pressed', i < n); }); },
   rmFile: v => {
@@ -2243,7 +2244,7 @@ const ACT = {
     toast(n ? T(`${n}개 항목을 채웠어요. 확인해 주세요`, `Filled ${n} fields. Please check them`) : T('채울 내용을 찾지 못했어요', 'Couldn\'t find anything to fill in'));
     if (n) { $('details.paste').open = false; F.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   },
-  cancelKeep: () => { const id = S.draft && S.draft.editId; S.draft = null; location.hash = id ? '#/k/' + id : '#/add'; },
+  cancelKeep: () => { const id = S.draft && S.draft.editId; setDraft(null); location.hash = id ? '#/k/' + id : '#/add'; },
   priv: async (v, el) => { await api('PATCH', '/keepsakes/' + el.dataset.k, { priv: v }); toast(privName(v)); refresh(); },
   book: async (v, el) => { await api('PATCH', '/keepsakes/' + v, { in_book: el.dataset.on !== '1' }); refresh(); },
   shareK: async v => {
@@ -2265,8 +2266,9 @@ const ACT = {
     try {
       const ks = (await api('GET', '/keepsakes')).keepsakes.filter(k => k.date.startsWith(String(v)));
       const blobs = await recapPngs(ks, v);
+      if (S.recapBlobs) S.recapBlobs.urls.forEach(u => URL.revokeObjectURL(u));
       const urls = blobs.map(b => URL.createObjectURL(b));
-      S.recapBlobs = { blobs, v };
+      S.recapBlobs = { blobs, v, urls };
       sheet(`<h2>${T(`${v} 결산 스토리`, `${v} recap stories`)}</h2><p class="sub">${T(`${blobs.length}장을 만들었어요. 인스타그램 스토리 크기(9:16)예요.`, `${blobs.length} images, sized for stories (9:16).`)}</p><div class="storyset">${urls.map((u, i) => `<img src="${u}" alt="${T(`결산 ${i + 1}`, `Recap ${i + 1}`)}">`).join('')}</div><div class="acts"><button class="btn" data-a="recapSend">${ic('share')}${T('공유 · 저장', 'Share or save')}</button></div>`);
     } finally { el.disabled = false; el.innerHTML = t0; }
   },
@@ -2330,8 +2332,8 @@ const FORMS = {
     const evs = S.events || (await api('GET', '/events')).events;
     const e = evs.find(x => [x.src, ...x.tickets.map(t => t.url)].some(s => s && s.toLowerCase().replace(/\/+$/, '') === u))
       || evs.find(x => [x.src, ...x.tickets.map(t => t.url)].some(s => s && (u.startsWith(s.toLowerCase().replace(/\/+$/, '')) || s.toLowerCase().startsWith(u))));
-    if (!e) { toast(T('일치하는 행사가 없어요. 직접 입력해 주세요', 'No matching event. Fill it in yourself')); S.draft = blankDraft(); location.hash = '#/add/form'; return; }
-    S.draft = draftFromEvent(e); location.hash = '#/add/form';
+    if (!e) { toast(T('일치하는 행사가 없어요. 직접 입력해 주세요', 'No matching event. Fill it in yourself')); setDraft(blankDraft()); location.hash = '#/add/form'; return; }
+    setDraft(draftFromEvent(e)); location.hash = '#/add/form';
   },
   async event(fd, form) {
     const id = form.dataset.v;
@@ -2387,9 +2389,7 @@ const FORMS = {
         if (!body.rating) reviewNote = T(' · 별점이 없어 후기는 남기지 않았어요', ' · no stars, so no review was posted');
         else { try { await api('PUT', `/events/${f.event_id}/review`, { stars: body.rating, seat: body.seat, merge: true }); reviewNote = T(' · 행사 후기도 남겼어요', ' · review posted too'); } catch (e) { reviewNote = ' · ' + errMsg(e); } }
       }
-      f.files.forEach(x => URL.revokeObjectURL(x.url));
-      if (f.ticketUrl) URL.revokeObjectURL(f.ticketUrl);
-      S.draft = null;
+      setDraft(null);
       toast(failed ? T(`저장했어요. 사진 ${failed}장은 올리지 못했어요`, `Saved, but ${failed} photo(s) didn't upload`) : T(`저장했어요 · ${privName(body.priv)}`, `Saved · ${privName(body.priv)}`) + reviewNote);
       location.hash = '#/k/' + kid;
     } catch (e) { err.textContent = errMsg(e); err.hidden = false; btn.disabled = false; btn.textContent = id ? T('저장', 'Save') : T('저장하기', 'Save keepsake'); }
@@ -2437,7 +2437,7 @@ document.addEventListener('change', async ev => {
     S.token++;
     headEl.innerHTML = head({ tab: 'add', top: false, title: T('티켓 읽는 중', 'Reading ticket') });
     mainEl.innerHTML = `<section class="pad"><h1>${T('티켓 읽는 중', 'Reading your ticket')}</h1><p class="sub" id="ocr-st">${T('글자 인식 엔진을 불러오는 중… (처음 한 번은 1분쯤 걸릴 수 있어요)', 'Loading the text reader… (the first time can take about a minute)')}</p><div class="scan"><img src="${url}" alt=""><div class="scanline"></div></div></section>`;
-    const d = blankDraft(); d.ticket = blob; d.files = []; d.ticketUrl = URL.createObjectURL(blob);
+    const d = blankDraft(); d.ticket = blob; d.files = []; d.ticketUrl = url;
     try {
       const Tess = await loadTesseract();
       const st = $('#ocr-st');
@@ -2457,8 +2457,7 @@ document.addEventListener('change', async ev => {
       }
       if (!x.title && !x.date && !x.venue) { d.scanned = false; d.scanErr = true; }
     } catch (e) { console.warn(e); d.scanErr = true; }
-    URL.revokeObjectURL(url);
-    S.draft = d;
+    setDraft(d);
     if (location.hash === '#/add/form') refresh(); else location.hash = '#/add/form';
   }
   if (t.id === 'kf-ph' && t.files.length) {
@@ -2509,8 +2508,9 @@ function setupPwa() {
   window.addEventListener('appinstalled', () => { PWA.prompt = null; toast(T('홈 화면에 추가했어요', 'Added to your home screen')); });
   // installed apps get storage the browser won't clear on its own
   if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || (PWA.standalone && navigator.storage.persist())).catch(() => {});
-  let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+  // reload when a new version takes over, but not when the very first install claims the page
+  let reloading = false, had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) { had = true; return; } if (!reloading) { reloading = true; location.reload(); } });
   navigator.serviceWorker.register('./sw.js').then(reg => {
     const offer = w => { PWA.waiting = w; updateToast(); };
     if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);

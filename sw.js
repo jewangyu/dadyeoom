@@ -1,10 +1,10 @@
 /* 다녀옴 service worker: keeps the app working offline.
    The app itself is cached on install; fonts and the ticket reader from the CDN are cached the first time they load.
-   7367f3f4208a is replaced by build.ps1 with a hash of the build, so every new build installs a fresh cache. */
-const VERSION = '7367f3f4208a';
+   75168ba5e83b is replaced by build.ps1 with a hash of the build, so every new build installs a fresh cache. */
+const VERSION = '75168ba5e83b';
 const APP = 'dy-app-' + VERSION;
 const CDN = 'dy-cdn-v1';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
+const SHELL = ['./index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
 const CDN_HOSTS = ['cdn.jsdelivr.net', 'tessdata.projectnaptha.com'];
 
 self.addEventListener('install', ev => {
